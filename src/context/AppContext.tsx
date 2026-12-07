@@ -513,13 +513,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteBoard: (id) => { server.deletePost(id).then(() => { showToast('게시글을 삭제했습니다.'); leaveDeleted(id) }).catch(fail('게시글을 삭제하지 못했어요.')) },
     finishBoard: (id) => { server.setClosed(id, true).then(() => showToast('게시판을 종료했습니다.')).catch(fail('게시판을 종료하지 못했어요.')) },
     reopenBoard: (id) => { server.setClosed(id, false).then(() => showToast('게시판을 다시 열었어요.')).catch(fail('게시판을 다시 열지 못했어요.')) },
-    reactToBoard: (id, reaction) => { const board = boards.find((item) => item.id === id); server.reactToPost(id, reaction, board ? myReactions(board)[0] : undefined).catch(fail('반응을 남기지 못했어요.')) },
+    // 반응은 누르자마자 화면에 먼저 반영하고, 서버 처리가 끝나면 서버 값으로 맞춘다 (실패하면 서버 값으로 되돌아간다)
+    reactToBoard: (id, reaction) => { const board = boards.find((item) => item.id === id); reactToBoard(id, reaction); server.reactToPost(id, reaction, board ? myReactions(board)[0] : undefined).catch(fail('반응을 남기지 못했어요.')) },
     addComment: (body, parentId, _imageUrl, imageFile) => server.addComment(currentBoardId, body, parentId, imageFile)
       .then(() => showToast('댓글을 등록했습니다.'))
       .catch((error) => { showToast(mediaMessage(error) ?? '댓글을 등록하지 못했어요.'); throw error }),
     updateComment: (id, body) => { const comment = commentOf(id); if (comment) server.editComment(comment.boardId, id, body).then(() => showToast('댓글을 수정했습니다.')).catch(fail('댓글을 수정하지 못했어요.')) },
     deleteComment: (id) => { const comment = commentOf(id); if (comment) server.deleteComment(comment.boardId, id).catch(fail('댓글을 삭제하지 못했어요.')) },
-    reactToComment: (id, reaction) => { const comment = commentOf(id); if (comment) server.reactToComment(comment.boardId, id, reaction, myCommentReactions(comment)[0]).catch(fail('공감을 남기지 못했어요.')) },
+    reactToComment: (id, reaction) => { const comment = commentOf(id); if (comment) { reactToComment(id, reaction); server.reactToComment(comment.boardId, id, reaction, myCommentReactions(comment)[0]).catch(fail('공감을 남기지 못했어요.')) } },
     // 투표 후보는 서버가 고른다
     startVote: () => undefined,
     castVote: (boardId, commentId) => { server.castVote(boardId, commentId, boards.find((board) => board.id === boardId)?.vote?.mine).catch(fail('투표하지 못했어요.')) },

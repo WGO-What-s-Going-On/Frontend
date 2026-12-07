@@ -179,19 +179,30 @@ export function useServerSync({ setBoards, setComments, setNotices, setNotificat
     }))
   }
 
+  // 반응은 화면에 먼저 반영하고 서버에는 글마다 누른 순서대로 보낸다 (빠르게 바꿔 눌러도 요청 순서가 꼬이지 않게).
+  // 마지막 요청이 끝났을 때만 글을 다시 받아, 중간 응답 때문에 화면이 앞 상태로 되돌아가지 않게 한다
+  const reactionQueue = useRef(new Map<string, Promise<void>>())
+  const queueReaction = (postId: string, send: () => Promise<void>) => {
+    const run = (reactionQueue.current.get(postId) ?? Promise.resolve()).catch(() => undefined).then(send)
+    reactionQueue.current.set(postId, run)
+    const syncIfLast = async () => {
+      if (reactionQueue.current.get(postId) !== run) return
+      reactionQueue.current.delete(postId)
+      await loadBoard(postId)
+    }
+    return run.then(syncIfLast, async (error) => { await syncIfLast().catch(() => undefined); throw error })
+  }
   // 반응은 하나만: 같은 걸 누르면 취소, 다른 걸 누르면 기존 것을 지우고 새로 단다
-  const reactToPost = async (postId: string, reaction: PostReaction, current?: PostReaction) => {
+  const reactToPost = (postId: string, reaction: PostReaction, current?: PostReaction) => queueReaction(postId, async () => {
     if (current !== reaction && campusEvents.current.has(postId)) await locate()
     if (current) await posts.cancelPostReaction(postId, current)
     if (current !== reaction) await posts.reactToPost(postId, reaction)
-    await loadBoard(postId)
-  }
-  const reactToComment = async (postId: string, commentId: string, reaction: CommentReaction, current?: CommentReaction) => {
+  })
+  const reactToComment = (postId: string, commentId: string, reaction: CommentReaction, current?: CommentReaction) => queueReaction(postId, async () => {
     if (current !== reaction && campusEvents.current.has(postId)) await locate()
     if (current) await posts.cancelCommentReaction(postId, commentId, current)
     if (current !== reaction) await posts.reactToComment(postId, commentId, reaction)
-    await loadBoard(postId)
-  }
+  })
   // 댓글은 게시판 참여자만 쓸 수 있어 먼저 참여한다 (재참여는 서버가 그대로 받아 준다)
   const addComment = async (postId: string, body: string, parentId?: string, imageFile?: File) => {
     const mediaIds = imageFile ? [await uploadImage(imageFile)] : undefined
